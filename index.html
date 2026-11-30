@@ -273,8 +273,6 @@ sun.shadow.mapSize.set(LOWGFX?512:1024,LOWGFX?512:1024);
 Object.assign(sun.shadow.camera,{left:-12,right:12,top:12,bottom:-12,near:1,far:50});
 scene.add(sun, sun.target);
 function resize(){renderer.setSize(innerWidth,innerHeight); const a=innerWidth/innerHeight; camera.aspect=a;
-  // portrait phones: widen the view so the street isn't cropped to a slit (keep ~62° across, at most 90° tall)
-  camera.fov = a>=1 ? 60 : Math.min(90, Math.max(60, 2*Math.atan(Math.tan(31*Math.PI/180)/a)*180/Math.PI));
   camera.updateProjectionMatrix(); window.fitHud?.();}
 addEventListener('resize',resize); resize();
 
@@ -3383,10 +3381,8 @@ function step(dt){
   }
 
   // camera follows behind
-  // wider view on portrait phones: pull the camera in so the rider keeps his size
-  const ck = Math.tan(Math.PI/6)/Math.tan(camera.fov*Math.PI/360);
-  const camZ = player.position.z - 6*ck, camX = player.position.x*0.6;
-  camera.position.lerp(camTarget.set(camX,1.4+2.8*ck+(1-ck)*2.2,camZ), Math.min(1,dt*5));
+  const camZ = player.position.z - 6, camX = player.position.x*0.6;
+  camera.position.lerp(camTarget.set(camX,4.2,camZ), Math.min(1,dt*5));
   camera.lookAt(player.position.x*0.8, 1.4, player.position.z+6);
   minaret.position.z = camera.position.z + 84;
   hazeWall.position.set(camera.position.x, -1, camera.position.z + 86);
@@ -4503,7 +4499,7 @@ function spawnCustomers(){
   for(const d of IDLERS) d.hidden=false;
   const route=Object.keys(DROPS).filter(k=>LV().balcony || k!=='home');   // level 1: shops only                        // all four every ride, in a different order
   for(let i=route.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [route[i],route[j]]=[route[j],route[i]]; }
-  for(let next=LV().single?500:75+Math.random()*15; next<SHOP_Z-30 && customers.length<orderQ.length; next+=tr(TUNE.customerEvery)){
+  for(let next=LV().single?1000:75+Math.random()*15; next<SHOP_Z-30 && customers.length<orderQ.length; next+=tr(TUNE.customerEvery)){
     const kind=route[customers.length%route.length], type=DROPS[kind], first=Math.random()<.5?-1:1;
     let side=0, cz=next;
     for(let d=0; d<=32 && !side; d+=2) for(const [dz,sd] of [[d,first],[d,-first],[-d,first],[-d,-first]]){
