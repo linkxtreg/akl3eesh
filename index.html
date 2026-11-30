@@ -272,7 +272,10 @@ sun.position.set(6,14,-4); sun.castShadow = true;
 sun.shadow.mapSize.set(LOWGFX?512:1024,LOWGFX?512:1024);
 Object.assign(sun.shadow.camera,{left:-12,right:12,top:12,bottom:-12,near:1,far:50});
 scene.add(sun, sun.target);
-function resize(){renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();}
+function resize(){renderer.setSize(innerWidth,innerHeight); const a=innerWidth/innerHeight; camera.aspect=a;
+  // portrait phones: widen the view so the street isn't cropped to a slit (keep ~62° across, at most 90° tall)
+  camera.fov = a>=1 ? 60 : Math.min(90, Math.max(60, 2*Math.atan(Math.tan(31*Math.PI/180)/a)*180/Math.PI));
+  camera.updateProjectionMatrix(); window.fitHud?.();}
 addEventListener('resize',resize); resize();
 
 const mat = c => new THREE.MeshLambertMaterial({color:c});
@@ -4753,6 +4756,12 @@ if(!window.__SIM) import('./ui/kit.js').then(({counter})=>{
   const pz=sq('btn-pause','إيقاف مؤقت',()=> state==='play' ? openPause() : openLevels()); left.append(pz, sq('btn-achv','الإنجازات',openAchv));
   box.append(left, b, mid, c, sq('btn-gear','الإعدادات',openSettings));
   document.body.appendChild(box); document.getElementById('hud').style.display='none';
+  // shrink the whole bar to fit narrow screens (and refit on rotate / resize)
+  window.fitHud=()=>{ box.style.transform=''; box.style.right='auto'; box.style.width='max-content'; box.style.left='0';
+    const w=box.offsetWidth, room=innerWidth-20;
+    if(w>room){ const k=room/w; box.style.transformOrigin='top left'; box.style.transform=`scale(${k})`; box.style.left='4px'; box.style.width=(room/k)+'px'; }
+    else { box.style.width=''; box.style.right='0'; } };
+  fitHud(); setTimeout(fitHud,300);
   let last='';
   setInterval(()=>{
     const gs=Math.ceil(Math.max(0,ui.msg.classList.contains('start')?LV().time:timeLeft)*TIME_SCALE), tt=`${Math.floor(gs/60)}:${String(gs%60).padStart(2,'0')}`;
