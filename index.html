@@ -3383,8 +3383,10 @@ function step(dt){
   }
 
   // camera follows behind
-  const camZ = player.position.z - 6, camX = player.position.x*0.6;
-  camera.position.lerp(camTarget.set(camX,4.2,camZ), Math.min(1,dt*5));
+  // wider view on portrait phones: pull the camera in so the rider keeps his size
+  const ck = Math.tan(Math.PI/6)/Math.tan(camera.fov*Math.PI/360);
+  const camZ = player.position.z - 6*ck, camX = player.position.x*0.6;
+  camera.position.lerp(camTarget.set(camX,1.4+2.8*ck,camZ), Math.min(1,dt*5));
   camera.lookAt(player.position.x*0.8, 1.4, player.position.z+6);
   minaret.position.z = camera.position.z + 84;
   hazeWall.position.set(camera.position.x, -1, camera.position.z + 86);
