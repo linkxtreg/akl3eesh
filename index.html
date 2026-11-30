@@ -189,14 +189,14 @@ const alleyAt = (z,side,m=0) => { z=_aw(z); return OPENINGS.find(a=>a.side===sid
 const nearAlley = (z,m=0) => { z=_aw(z); return OPENINGS.some(a=>Math.abs(a.z-z) < a.w/2+m); };
 const oppositeOf = a => OPENINGS.find(b=>b.side===-a.side && Math.abs(b.z-a.z)<3);
 const SHOP_Z = PERIOD-80;            // length of the street (no finish line: deliver to people and earn)
-const START_LOAVES = 50;
+let START_LOAVES = 50;   // set per level (LV().bread) in buildStack
 const MAX_GRIP = 0.8 * G;       // max lateral accel the tyres allow
 // ==================== TUNING TABLE ====================
 // Every number that decides how hard or easy the level plays, in one place. The auto-balancer (and you)
 // change these; nothing else in the file needs touching. window.__TUNE can override any of them.
 const TUNE = Object.assign({
   // riding
-  cruise: 7.5,            // m/s you settle at with no input (27 km/h)
+  cruise: 15,             // m/s you settle at with no input (54 km/h)
   topSpeed: 22,           // m/s flat out (79 km/h)
   // losing bread
   spillForce: 2.6,        // sideways force (m/s²) before loaves start sliding off
@@ -208,8 +208,8 @@ const TUNE = Object.assign({
   roadBumpLoss: 0.5,      // drain covers and manholes (only above normal speed)
   roadBumpEvery: [38,58], // metres between them
   // the bell
-  bellRadius: 9.5,        // metres around you
-  bellAhead: 0.35,        // extra reach ahead per m/s of speed
+  bellRadius: 11.4,       // metres around you
+  bellAhead: 0.42,        // extra reach ahead per m/s of speed
   bellStep: 0.7,          // how far people step aside
   bellIgnore: 0.12,       // share of people who ignore it
   // the street
@@ -244,8 +244,8 @@ const SPILL_PER_LOAF = TUNE.spillPerLoaf;
 
 // ---------- scene ----------
 const LOWGFX = matchMedia("(pointer:coarse)").matches;
-const renderer = new THREE.WebGLRenderer({antialias:!LOWGFX, powerPreference:"high-performance"});
-renderer.setPixelRatio(LOWGFX?1:Math.min(devicePixelRatio,1.5));
+const renderer = new THREE.WebGLRenderer({antialias:true, powerPreference:"high-performance"});
+renderer.setPixelRatio(Math.min(devicePixelRatio, LOWGFX?2:1.5));
 renderer.shadowMap.enabled = false;   // real shadows doubled the drawing work: soft blob shadows under moving things instead (see drawBlobs)
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
@@ -1163,23 +1163,27 @@ const bikeRig = {};
 }
 const tray = new THREE.Group(); tray.position.set(0,2.13,0); lean.add(tray);
 // the delivery rack: two long open tiers of slatted wood, joined by posts, resting on a pad on his head
-const RACK_W=0.78, RACK_L=1.62, RACK_GAP=0.34;   // long way runs along the bike
-{
+const RACK_W=0.78, RACK_L=1.62, RACK_GAP=0.24;   // long way runs along the bike
+let rackMesh=null, rackTiers=0;
+function buildRack(n){   // one slatted tier per ~20 loaves (2 to 5 tiers)
+  if(n===rackTiers) return; rackTiers=n; if(rackMesh){ tray.remove(rackMesh); rackMesh.geometry.dispose(); }
+  const TOP=(n-1)*RACK_GAP, YS=Array.from({length:n},(_,i)=>i*RACK_GAP);
   const wood=0xb5793f, light=0xc98e52, dark=0x8a5528, hw=RACK_W/2, hl=RACK_L/2, p=[];
-  for(const y of [0,RACK_GAP]){
+  for(const y of YS){
     for(const sx of [-hw+0.025,0,hw-0.025]) p.push(B(0.05,0.045,RACK_L+0.08,sx,y-0.005,0,wood));      // runners, poking out at the ends
     for(let i=0;i<12;i++) p.push(B(RACK_W+(i%3)*0.02,0.02,0.065,0,y+0.025,(i-5.5)*(RACK_L-0.06)/11,i%2?light:wood));   // uneven slats
     for(const ez of [-hl,hl]) p.push(B(RACK_W,0.05,0.04,0,y+0.04,ez,dark));
   }
   for(const sx of [-hw,hw]){
     for(const pz of [-hl+0.07,0,hl-0.07]){
-      p.push(B(0.05,RACK_GAP+0.16,0.06,sx,RACK_GAP/2+0.03,pz,dark));
-      for(const y of [0,RACK_GAP]) p.push(B(0.062,0.02,0.02,sx,y,pz,0x3a3a3a));                        // nail heads
+      p.push(B(0.05,TOP+0.16,0.06,sx,TOP/2+0.03,pz,dark));
+      for(const y of YS) p.push(B(0.062,0.02,0.02,sx,y,pz,0x3a3a3a));                        // nail heads
     }
   }
   p.push(part(new THREE.CylinderGeometry(0.14,0.15,0.07,10),0,-0.06,-0.04,0xd9d4c5));                   // rolled cloth on his head
-  tray.add(mergeParts(p));
+  rackMesh=mergeParts(p); tray.add(rackMesh);
 }
+buildRack(2);
 scene.add(player);
 const bubbleRing=new THREE.Mesh(new THREE.RingGeometry(1.35,1.45,40), new THREE.MeshBasicMaterial({color:0xffffff, transparent:true, opacity:0, depthWrite:false}));
 bubbleRing.rotation.x=-Math.PI/2; bubbleRing.position.y=0.03; bubbleRing.visible=false; player.add(bubbleRing);
@@ -1194,8 +1198,8 @@ const _loafUp = new THREE.Vector3();
 let falling = [];          // {mesh, v, w}
 function buildStack(){
   loaves.forEach(l=>tray.remove(l)); loaves=[];
-  const perTier=Math.ceil(START_LOAVES/2);
-  for(let tier=0;tier<2;tier++){
+  START_LOAVES=LV().bread; makeOrders(); const tiers=Math.min(5,Math.max(2,Math.ceil(START_LOAVES/20))), perTier=Math.ceil(START_LOAVES/tiers); buildRack(tiers);
+  for(let tier=0;tier<tiers;tier++){
     const spots=[];
     for(let i=0;i<perTier && tier*perTier+i<START_LOAVES;i++){
       // three overlapping rows, each loaf propped on the one behind it
@@ -1349,14 +1353,24 @@ const OBS = {
 };
 // ---------- levels: each one adds a new kind of street trouble ----------
 const LEVELS=[
-  {n:1, goal:50,  people:1, cats:1},
-  {n:2, goal:60,  people:1, cats:1, carts:1, balcony:1},
-  {n:3, goal:70,  people:1, cats:1, carts:1, balcony:1, dogs:1},
-  {n:4, goal:80,  people:1, cats:1, carts:1, balcony:1, dogs:1, tuktuk:1},
-  {n:5, goal:90,  people:1, cats:1, carts:1, balcony:1, dogs:1, tuktuk:1, school:1, bikes:1},
-  {n:6, goal:100, people:1, cats:1, carts:1, balcony:1, dogs:1, tuktuk:1, school:1, bikes:1, alley:1, busy:1.2},   // busy: extra traffic on top
+  {n:1, time:85, bread:50, goal:50,  people:1, cats:1},
+  {n:2, time:100, bread:60, goal:60,  people:1, cats:1, carts:1, balcony:1},
+  {n:3, time:115, bread:70, goal:70,  people:1, cats:1, carts:1, balcony:1, dogs:1},
+  {n:4, time:130, bread:80, goal:80,  people:1, cats:1, carts:1, balcony:1, dogs:1, tuktuk:1},
+  {n:5, time:145, bread:90, goal:90,  people:1, cats:1, carts:1, balcony:1, dogs:1, tuktuk:1, school:1, bikes:1},
+  {n:6, time:160, bread:100, goal:100, people:1, cats:1, carts:1, balcony:1, dogs:1, tuktuk:1, school:1, bikes:1, alley:1, busy:1.2},   // busy: extra traffic on top
 ];
-let LVN=1; const LV=()=>LEVELS[LVN-1];
+// after the hand-made levels, levels are generated forever, each a notch harder:
+// more bread, less time per loaf, busier street, higher money goal
+const LV_CACHE={};
+function genLevel(n){ if(n<=LEVELS.length) return LEVELS[n-1]; if(LV_CACHE[n]) return LV_CACHE[n];
+  const k=n-LEVELS.length, bread=Math.min(150,100+10*k);
+  return LV_CACHE[n]={...LEVELS[LEVELS.length-1], n, bread,
+    time:Math.round(bread*Math.max(1.15,1.6-0.04*k)),          // seconds per loaf shrinks: 1.56 → 1.15
+    busy:+Math.min(2.2,1.2+0.1*k).toFixed(2),                     // more traffic
+    goal:Math.round(bread*Math.min(1.8,1+0.08*k))};               // closer to a perfect run (max is 2 per loaf)
+}
+let LVN=1; const LV=()=>genLevel(LVN);
 const LV_KIND={walkerAhead:'people',walkerToward:'people',stander:'people',crosser:'people',cat:'cats',donkeyCart:'carts',parkedCart:'carts',
   tuktukAhead:'tuktuk',tuktukToward:'tuktuk',cyclist:'bikes',motorbike:'bikes',kid:'school'};
 function lvOK(o){ const L=LV();
@@ -2564,7 +2578,7 @@ const BELL_RADIUS=TUNE.bellRadius;    // was 16, then 12.8
 let honkQueued=false, honkCooldown=0, audio=null;
 const SET_DEF={side:'right', sens:'mid', sfx:true};
 let SET; try{ SET={...SET_DEF, ...JSON.parse(localStorage.getItem('breadSet')||'{}')}; }catch(e){ SET={...SET_DEF}; }
-const SENS={low:3.2, mid:5, high:7.5};
+const SENS={low:4.8, mid:7.5, high:11.25};
 function saveSet(){ try{ localStorage.setItem('breadSet',JSON.stringify(SET)); }catch(e){} applySet(); }
 function applySet(){ document.body.classList.toggle('ctl-left', SET.side==='left'); }
 let bellBuf=null, bellLoading=false, bellSrc=null;
@@ -2584,18 +2598,18 @@ setInterval(updateAmbience,300);
 // shop sounds: a shop plays its own sound only while you pass it. It starts from a random point (never the
 // beginning), fades in as you approach, fades out as you leave, and stops once you're out of earshot.
 const SHOP_SFX=[
-  {file:'ui/sfx/ahwa-match.mp3', vol:0.14, range:32, near:5, where:()=>ahwaTV(0)},   // each cafe's TV shows one thing: an old Zamalek-Ahly match,
-  {file:'ui/sfx/ahwa-film1.mp3', vol:0.14, range:32, near:5, where:()=>ahwaTV(1)},   // a scene from اللعب مع الكبار,
-  {file:'ui/sfx/ahwa-film2.mp3', vol:0.14, range:32, near:5, where:()=>ahwaTV(2)},   // or عبد الفتاح القصري   // the cafe TV: an old Zamalek-Ahly match
-  {file:'ui/sfx/shop1.mp3', vol:0.12, range:30, near:4, where:()=>shopRadio(0)},   // shop radios: شعبان عبد الرحيم,
-  {file:'ui/sfx/shop2.mp3', vol:0.12, range:30, near:4, where:()=>shopRadio(1)},   // فاروق شوشة - لغتنا الجميلة,
-  {file:'ui/sfx/shop3.mp3', vol:0.12, range:30, near:4, where:()=>shopRadio(2)},   // عدوية - زحمة يا دنيا زحمة
+  {file:'ui/sfx/ahwa-match.mp3', vol:0.14, range:320, fall:3, near:5, where:()=>ahwaTV(0)},   // each cafe's TV shows one thing: an old Zamalek-Ahly match,
+  {file:'ui/sfx/ahwa-film1.mp3', vol:0.14, range:320, fall:3, near:5, where:()=>ahwaTV(1)},   // a scene from اللعب مع الكبار,
+  {file:'ui/sfx/ahwa-film2.mp3', vol:0.14, range:320, fall:3, near:5, where:()=>ahwaTV(2)},   // or عبد الفتاح القصري   // the cafe TV: an old Zamalek-Ahly match
+  {file:'ui/sfx/shop1.mp3', vol:0.12, range:300, fall:3, near:4, where:()=>shopRadio(0)},   // shop radios: شعبان عبد الرحيم,
+  {file:'ui/sfx/shop2.mp3', vol:0.12, range:300, fall:3, near:4, where:()=>shopRadio(1)},   // فاروق شوشة - لغتنا الجميلة,
+  {file:'ui/sfx/shop3.mp3', vol:0.12, range:300, fall:3, near:4, where:()=>shopRadio(2)},   // عدوية - زحمة يا دنيا زحمة
   // ---- everything else that lives in the street (sample sounds in ui/sfx/things/: replace a file to change its sound) ----
-  {lib:'tuktuk',       vol:0.12, range:28, near:3, where:()=>OBSK('tuktukAhead','tuktukToward')},
-  {lib:'motorbike',    vol:0.12, range:30, near:3, where:()=>OBSK('motorbike')},
-  {lib:'donkey-cart',  vol:0.12, range:22, near:3, where:()=>OBSK('donkeyCart')},
-  {lib:'cyclist',      vol:0.08, range:14, near:2, where:()=>OBSK('cyclist')},
-  {lib:'car',          vol:0.06, range:12, near:2, where:()=>OBSK('parkedCar')},
+  {lib:'tuktuk',       vol:0.12, range:280, fall:3, near:3, where:()=>OBSK('tuktukAhead','tuktukToward')},
+  {lib:'motorbike',    vol:0.12, range:300, fall:3, near:3, where:()=>OBSK('motorbike')},
+  {lib:'donkey-cart',  vol:0.12, range:220, fall:3, near:3, where:()=>OBSK('donkeyCart')},
+  {lib:'cyclist',      vol:0.08, range:140, fall:3, near:2, where:()=>OBSK('cyclist')},
+  {lib:'car',          vol:0.06, range:120, fall:3, near:2, where:()=>OBSK('parkedCar')},
   {lib:'walker',       vol:0.08, range:10, near:1.5, where:()=>OBSK('walkerAhead','walkerToward')},
   {lib:'crosser',      vol:0.08, range:12, near:1.5, where:()=>OBSK('crosser')},
   {lib:'stander',      vol:0.07, range:10, near:1.5, where:()=>OBSK('stander')},
@@ -2608,7 +2622,7 @@ const SHOP_SFX=[
   {lib:'balcony-woman',vol:0.10, range:22, near:4, where:()=>customers.filter(c=>c.home && c.state==='wait').map(c=>c.rg.g.position)},
   {lib:'shopkeeper',   vol:0.07, range:12, near:2, where:()=>IDLERS.filter(d=>!d.hidden && d.rg.g.visible).map(d=>d.rg.g.position)},
   {lib:'stall-vendor', vol:0.08, range:16, near:2, where:()=>OBSK('stall')},
-  {file:'ui/sfx/ful-radio.mp3', vol:0.12, range:30, near:4, where:()=>customers.filter(c=>c.kind==='ful').map(c=>c.rg.g.position)},
+  {file:'ui/sfx/ful-radio.mp3', vol:0.12, range:300, fall:3, near:4, where:()=>customers.filter(c=>c.kind==='ful').map(c=>c.rg.g.position)},
 ];
 let _tvNext=Math.floor(Math.random()*3);
 const ahwaTV=n=>customers.filter(c=>c.kind==='ahwa' && ((c.tv??=(_tvNext++)%3)===n)).map(c=>c.rg.g.position);   // cafes take turns: match, film, film
@@ -2641,7 +2655,7 @@ function updateShopSounds(){
     const f = np && d<S.range+25 ? sfxFile(S,np) : null;           // the nearest one's own sound
     if(S.src && f && f!==S.curFile && d<S.range) sfxStop(S,true);  // a different one is now nearest: swap to its sound
     const buf = f ? sfxBuf(f) : null;                               // loads only when that thing is near
-    const v = d>=S.range ? 0 : S.vol*Math.min(1,Math.pow((S.range-d)/(S.range-S.near),1.2));
+    const v = d>=S.range ? 0 : S.vol*Math.min(1,Math.pow(Math.max(0,(S.range-d)/(S.range-S.near)),S.fall||1.2));
     if(v>0.001 && !S.src && buf){                                   // coming into earshot: start somewhere in the middle
       const src=audio.createBufferSource(), g=audio.createGain(); src.buffer=buf; src.loop=true; g.gain.value=0; src.connect(g); g.connect(audio.destination);
       src.start(0, buf.duration*(0.1+Math.random()*0.75)); S.src=src; S.g=g; S.curFile=f;
@@ -2744,11 +2758,11 @@ function hitSound(kind='hard', k=0.5){
   }catch(e){}
 }
 // delivery: a soft pat + paper rustle for each loaf handed over, then a bright coin jingle when the money comes
-function deliverSound(n){   // a quick rising run of soft bubbly "pops", one per loaf (up to 6), like items dropping into a basket
+function deliverSound(n,k0=0){   // a quick rising run of soft bubbly "pops", one per loaf (up to 6), like items dropping into a basket
   if(!SET.sfx) return;
   try{ audio = audio || new (window.AudioContext||window.webkitAudioContext)(); if(audio.state==='suspended') audio.resume();
     const t=audio.currentTime+0.01, notes=[523,587,659,784,880,1047];
-    for(let i=0;i<Math.min(n,6);i++){ const tt=t+i*0.08, f=notes[i], o=audio.createOscillator(), g=audio.createGain();
+    for(let i=0;i<Math.min(n,6);i++){ const tt=t+i*0.08, f=notes[(k0+i)%6], o=audio.createOscillator(), g=audio.createGain();
       o.type='triangle'; o.frequency.setValueAtTime(f*0.7,tt); o.frequency.exponentialRampToValueAtTime(f,tt+0.03);
       g.gain.setValueAtTime(0.0001,tt); g.gain.exponentialRampToValueAtTime(0.22,tt+0.01); g.gain.exponentialRampToValueAtTime(0.0001,tt+0.16);
       o.connect(g); g.connect(audio.destination); o.start(tt); o.stop(tt+0.18); }
@@ -2816,7 +2830,7 @@ let pushing=false, backHeld=false, pushT=0;
 const MIN_SPEED=0, CRUISE=TUNE.cruise, MAX_SPEED=TUNE.topSpeed;   // cruise ≈ 27 km/h
 // delivery deadline: 30 real seconds. Cruising (27 km/h) takes ~80 s, so you have to pedal hard
 // most of the way (top speed ~79 km/h covers the 600 m in ~27 s).
-const TIMER_ON=false;          // paused for testing: set to true to bring the countdown back
+const TIMER_ON=true;           // each level has its own time (LEVELS[].time): tight enough that you have to push
 const TIME_SCALE=1, TIME_LIMIT=60;
 let timeLeft=TIME_LIMIT;
 let state='menu', x, vx, ax, z, speed, spill, filtA, crashed, endTimer;
@@ -2901,7 +2915,8 @@ function levelResult(){   // 1 star: reach the goal, 2: also a x3 combo, 3: also
 const STAR=(on)=>`<img src="ui/art/icons/${on?'star':'star-off'}.png" alt="">`;
 function openLevels(){
   clearTimeout(endShowT); paused=false; state=state==='play'?'menu':state; ui.msg.className='pause'; ui.msg.style.display='flex';
-  const tiles=LEVELS.map(L=>{ const open=lvUnlocked(L.n), st=PROG.levels[L.n]||0;
+  const top=Math.max(LEVELS.length, ...Object.keys(PROG.levels).map(Number).filter(n=>PROG.levels[n]>=1).map(n=>n+1));
+  const tiles=Array.from({length:top},(_,i)=>genLevel(i+1)).map(L=>{ const open=lvUnlocked(L.n), st=PROG.levels[L.n]||0;
     return `<button class="lvt${open?'':' lock'}${L.n===LVN?' cur':''}" data-n="${L.n}" ${open?'':'disabled'}><b>${open?L.n:'🔒'}</b><span>${STAR(st>=1)}${STAR(st>=2)}${STAR(st>=3)}</span></button>`; }).join('');
   ui.msg.innerHTML=`<div class="endcard setcard lvcard"><div class="sttl">المراحل</div><button class="sx" id="lX" aria-label="إغلاق"><svg viewBox="0 0 64 64"><path d="M14 14l36 36M50 14L14 50" stroke="#3b2414" stroke-width="14" stroke-linecap="round"/><path d="M14 14l36 36M50 14L14 50" stroke="#fff" stroke-width="7" stroke-linecap="round"/></svg></button>
     <div class="lvgrid">${tiles}</div><p class="lvhint">⭐ وصّل للهدف &nbsp; ⭐ كومبو ×3 &nbsp; ⭐ من غير ما يقع رغيف</p></div>`;
@@ -2970,7 +2985,7 @@ function start(n){
   if(typeof n==='number') LVN=n;
   maxCombo=0;
   ui.msg.classList.remove('end','start','pause'); paused=false; clearTimeout(endShowT);
-  combo=0; rideDropped=false; comboEl.classList.remove('go','broke'); wrapOff=0; timeLeft=TIME_LIMIT; x=0;vx=0;ax=0;z=0;speed=0;spill=0;filtA=0;targetX=0;smoothX=0;longA=0;speed=CRUISE;crashed=false;endTimer=0;pushing=false;backHeld=false;wallBumpT=0;
+  combo=0; rideDropped=false; comboEl.classList.remove('go','broke'); wrapOff=0; timeLeft=LV().time; x=0;vx=0;ax=0;z=0;speed=0;spill=0;filtA=0;targetX=0;smoothX=0;longA=0;speed=0;crashed=false;endTimer=0;pushing=false;backHeld=false;wallBumpT=0;
   falling.forEach(f=>scene.remove(f.mesh)); falling=[];
   LOSS={}; crashBy=null; botReset(); steamSources=[]; buildStack(); spawnObstacles(); spawnPigeons(); spawnExtras(); directorReset();
   resetWreck(); player.position.set(0,0,0); lean.rotation.set(0,0,0); tray.rotation.set(0,0,0);
@@ -2997,7 +3012,7 @@ function end(title,text){
         to.classList.add('gain');
         const tick=()=>{ const k=Math.min(1,(performance.now()-t0)/900); num.textContent=Math.round(v0+(v1-v0)*k); if(k<1) requestAnimationFrame(tick); else to.classList.remove('gain'); }; tick(); },1250);
     } document.getElementById('toLevels').onclick=e=>{ e.stopPropagation(); openLevels(); };
-    const goNext = R && R.pass && LVN<LEVELS.length;
+    const goNext = R && R.pass;
     import('./ui/kit.js').then(({make})=>{                       // the kit's green button, with live text
       const old=document.getElementById('play'); if(!old) return;
       const b=make('btn-green',{text:goNext?'المرحلة الجاية':'العب تاني',height:Math.min(80,innerWidth/5),editable:false,onClick:()=>start(goNext?LVN+1:LVN)});
@@ -3042,15 +3057,15 @@ function step(dt){
     z = wrapOff ? z + speed*dt : Math.max(0, z + speed*dt);
     longA += (realA-longA)*Math.min(1,dt*10);
 
-    if(keys.ArrowLeft) targetX += 2.8*dt;
-    if(keys.ArrowRight) targetX -= 2.8*dt;
+    if(keys.ArrowLeft) targetX += 4.2*dt;
+    if(keys.ArrowRight) targetX -= 4.2*dt;
     if(stickX) targetX -= stickX*SENS[SET.sens]*dt;                 // phone steering circle
     const Rz=RH(z); targetX = Math.max(-Rz+0.4, Math.min(Rz-0.4, targetX));
 
     // lateral: spring-damper toward target, limited by tyre grip
     // smooth the input first (handlebars don't snap), then a soft, well-damped spring
-    smoothX += (targetX-smoothX)*Math.min(1,dt*4);
-    const k=10, c=2*Math.sqrt(k)*1.0;
+    smoothX += (targetX-smoothX)*Math.min(1,dt*6);
+    const k=15, c=2*Math.sqrt(k)*1.0;
     let a = (k*(smoothX-x) - c*vx) * Math.min(1, 0.15 + Math.abs(speed)/3);   // steering needs forward speed
     const wet = onWet(x,z);
     const grip = wet ? 0.3*G : MAX_GRIP;                                   // wet cobbles: the tyres slide
@@ -3323,7 +3338,7 @@ function step(dt){
     if(state==='play' && !loaves.length) outOfBread();   // checked before arrival: an empty tray can't deliver
     if(TIMER_ON && state==='play') timeLeft -= dt;
     if(state==='play' && timeLeft<=0){
-      timeLeft=0; state='timeout';
+      timeLeft=0;
       const n=loaves.length;
       end('الوقت خلص! ⏱', `You served <b>${customersServed}</b> customer${customersServed===1?'':'s'} (${servedLoaves} loaves), with <b>${n}</b> loaves still on the tray.<br>💵 You earned <b>${Math.round(earned)}</b>.`);
     }
@@ -4138,7 +4153,7 @@ function makeCash(){ const g=new THREE.Group(); g.add(new THREE.Mesh(cashGeo,cas
 // banknotes and coins fly from the customer to your hand; each one adds to the purse as it lands
 function payRider(c){
   cashSound();
-  const got=c.got??c.type.order, pay=Math.max(1,Math.round(got*LOAF_PRICE*(c.short?0.5:1))), tip=0, total=pay+tip;
+  const got=c.got??c.order, pay=Math.max(1,Math.round(got*LOAF_PRICE*(c.short?0.5:1))), tip=0, total=pay+tip;
   const from=(c.home?c.basket:c.rg.g).getWorldPosition(new THREE.Vector3()); from.y+=c.home?0.4:1.3;
   const notes=Math.max(1,Math.floor(pay/5)), coins=0;
   const share=[...Array(notes).fill(5), ...Array(coins).fill(tip/coins)];
@@ -4177,7 +4192,7 @@ function drawBoard(c, mode){
   g.fillText(mode==='here'?'أقف هنا':mode==='short'?'العيش ناقص':c.type.ask,w/2,82);
   g.direction='ltr';
   g.font='100px system-ui'; g.fillText('🍞',w/2-62,198);
-  g.font='900 132px "Geeza Pro", Tahoma, sans-serif'; g.fillText(c.type.order.toLocaleString('ar-EG'),w/2+70,194);
+  g.font='900 132px "Geeza Pro", Tahoma, sans-serif'; g.fillText(c.order.toLocaleString('ar-EG'),w/2+70,194);
   c.boardTex.needsUpdate=true;
 }
 function drawBay(c, mode){
@@ -4187,7 +4202,7 @@ function drawBay(c, mode){
   g.globalAlpha=1; g.strokeStyle=col; g.lineWidth=22; g.setLineDash([46,22]); g.strokeRect(11,11,w-22,h-22); g.setLineDash([]);
   g.textAlign='center'; g.textBaseline='middle';
   g.font='900 270px system-ui'; g.lineWidth=16; g.strokeStyle='#3a2a1a'; g.fillStyle='#fff';
-  g.strokeText(c.type.order,w/2,h/2,w-50); g.fillText(c.type.order,w/2,h/2,w-50);          // just the number on the floor
+  g.strokeText(c.order,w/2,h/2,w-50); g.fillText(c.order,w/2,h/2,w-50);          // just the number on the floor
   c.bay.material.map.needsUpdate=true;
 }
 function addRequestMarker(c){
@@ -4237,7 +4252,7 @@ function addRequestMarker(c){
     b.push(part(new THREE.TorusGeometry(0.29,0.028,6,16,Math.PI),0,0.43,0,caneA));                          // handle arch
     b.push(part(new THREE.TorusGeometry(0.29,0.012,4,16,Math.PI),0.025,0.43,0.02,caneB));                   // twist along it
     c.basket=node(root,sd*(R-0.15),BASKET_UP,-0.7,b);
-    c.contents=Array.from({length:c.type.order},(_,i)=>{
+    c.contents=Array.from({length:c.order},(_,i)=>{
       const m=new THREE.Mesh(loafGeo,loafMat);
       m.position.set((i%2-0.5)*0.17,0.16+i*0.05,(i%3-1)*0.1); m.visible=false; c.basket.add(m); return m;
     });
@@ -4364,7 +4379,7 @@ function addRequestMarker(c){
     for(let k=1;k<5;k++){ bulb(-0.98,-0.1-k*0.294); bulb(0.98,-0.1-k*0.294); }
     batchChildren(c.card, m=>c.bulbMats.includes(m.material));
   }
-  if(c.drop) c.contents=Array.from({length:c.type.order},(_,i)=>{
+  if(c.drop) c.contents=Array.from({length:c.order},(_,i)=>{
     const m=new THREE.Mesh(loafGeo,loafMat); m.position.set(0,0.05+Math.floor(i/2)*0.04,(i%2-0.5)*0.19); m.visible=false; c.drop.add(m); return m;
   });
   drawBay(c,'wait'); drawBoard(c,'wait'); c.mode='wait';
@@ -4461,13 +4476,23 @@ function bayIsClear(cz, side, type){
 
 // ---------- customers waving you down from a doorway: stop in their bay to hand over the order ----------
 let customers=[];
+// every ride has a fixed list of orders that adds up to exactly the bread on the tray; a missed bay is gone for good
+let orderQ=[], doneT=0;
+function makeOrders(){ const N=Math.max(1,Math.round(START_LOAVES/3)); orderQ=Array(N).fill(1); doneT=0;
+  for(let left=START_LOAVES-N; left>0; left--){ const i=Math.floor(Math.random()*N); if(orderQ[i]<8) orderQ[i]++; else left++; } }
+function checkOrdersDone(dt){   // nothing left to deliver to: the ride is over
+  if(state!=='play' || orderQ.length || customers.some(c=>c.state==='wait' || (c.state==='thanks' && c.payT>0))) { doneT=0; return; }
+  if((doneT+=dt)<1.5) return;
+  speed=0; vx=0; const left=loaves.length;
+  end('خلصت الطلبات', `You served <b>${customersServed}</b> customer${customersServed===1?'':'s'} (${servedLoaves} loaves)${left?`, and ${left} loaves are still on the tray`:''}.<br>💰 You earned <b>${Math.round(earned)} ج</b>.`);
+}
 function spawnCustomers(){
   for(const c of customers){ scene.remove(c.rg.g); removeRequestMarker(c); } customers=[]; customersServed=0; servedLoaves=0; earned=0; for(const m of cash) scene.remove(m.m); cash=[]; moneyEl.textContent='💵 0';
   for(const k of KERB) k.m.visible=true;
   for(const d of IDLERS) d.hidden=false;
   const route=Object.keys(DROPS).filter(k=>LV().balcony || k!=='home');   // level 1: shops only                        // all four every ride, in a different order
   for(let i=route.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [route[i],route[j]]=[route[j],route[i]]; }
-  for(let next=75+Math.random()*15; next<SHOP_Z-30; next+=tr(TUNE.customerEvery)){
+  for(let next=75+Math.random()*15; next<SHOP_Z-30 && customers.length<orderQ.length; next+=tr(TUNE.customerEvery)){
     const kind=route[customers.length%route.length], type=DROPS[kind], first=Math.random()<.5?-1:1;
     let side=0, cz=next;
     for(let d=0; d<=32 && !side; d+=2) for(const [dz,sd] of [[d,first],[d,-first],[-d,first],[-d,-first]]){
@@ -4480,22 +4505,32 @@ function spawnCustomers(){
     const rg=personRig(1,colour,{abaya:home});
     rg.g.position.set(side*(RH(cz)+(home?FRONT-0.36:kind==='ful'?0.45:0.15)), home?4.32:0, cz+(kind==='ful'?-1.35:0));   // ful man stands at the pot end of his cart
     rg.g.rotation.y=-side*Math.PI/2; scene.add(rg.g);
-    const c={rg,side,home,kind,type,z:cz,state:'wait',t:0}; addRequestMarker(c); customers.push(c);
+    const c={rg,side,home,kind,type,z:cz,state:'wait',t:0}; customers.push(c);
   }
+  for(const c of customers) c.order=orderQ.shift();
+  for(const c of customers) addRequestMarker(c);
+}
+const HAND_SPEED=4, HAND_EVERY=0.2;   // under ~14 km/h in the bay; one loaf every 0.2 s (5 loaves ≈ 1 s)
+function finishDelivery(c){ const p=c.rg.g.position, got=c.got; c.short=got<c.order;
+  combo=Math.min(COMBO_MAX,combo+1); maxCombo=Math.max(maxCombo,combo); c.mult=combo; customersServed++; servedLoaves+=got; c.state='thanks'; c.payT=0.8; c.t=0; if(c.sign){ const b=bubbles.find(b=>b.sp===c.sign); if(b) b.life=0; c.sign=null; }
+  bubble(pick(SAY[c.home?'woman':'man'][c.short?'part':'full']),...sayAt(c),1.8); if(c.mult<2) toast(c.short?`${got} بس من ${c.order} رغيف: بنص التمن 💵`:`سلّمت ${got} رغيف! 💵 +${got*LOAF_PRICE}`); else showCombo(c.mult);
 }
 function updateCustomers(dt){
+  checkOrdersDone(dt);
   for(const c of customers){ c.t+=dt; const p=c.rg.g.position, ahead=c.z-z;
     if(c.state==='wait'){
       c.rg.arms[1].rotation.x=-2.8; c.rg.arms[1].rotation.z=Math.sin(c.t*8)*0.35*(-c.side);   // waving you down
-      if(state==='play' && Math.abs(speed)<0.8 && inBay(c)){
+      // hand loaves over one by one while you roll slowly through the bay (no need to stop)
+      if(state==='play' && Math.abs(speed)<HAND_SPEED && inBay(c)){
         if(loaves.length>=1){
-          const got=Math.min(loaves.length,c.type.order); c.got=got; c.short=got<c.type.order;   // not enough? they take what's left, for half the price
-          for(let i=0;i<got;i++){ const m=loaves.shift(); const wp=new THREE.Vector3(); m.getWorldPosition(wp); tray.remove(m); scene.add(m); m.position.copy(wp);
-            handoffs.push({m,from:wp.clone(),to:(c.drop||c.basket)?(c.drop||c.basket).getWorldPosition(new THREE.Vector3()):new THREE.Vector3(p.x,1.3,p.z),t:-i*0.12}); }
-          deliverSound(got); combo=Math.min(COMBO_MAX,combo+1); maxCombo=Math.max(maxCombo,combo); c.mult=combo; customersServed++; servedLoaves+=got; c.state='thanks'; c.payT=0.8; c.t=0; if(c.sign){ const b=bubbles.find(b=>b.sp===c.sign); if(b) b.life=0; c.sign=null; }
-          bubble(pick(SAY[c.home?'woman':'man'][c.short?'part':'full']),...sayAt(c),1.8); if(c.mult<2) toast(c.short?`${got} بس من ${c.type.order} رغيف: بنص التمن 💵`:`سلّمت ${got} رغيف! 💵 +${got*LOAF_PRICE}`); else showCombo(c.mult);
-        } else if(!c.told){ c.told=true; toast('العيش اللي معاك مش مكفّي الزبون ده 😕'); }
-      }
+          c.got=c.got||0; c.feedT=(c.feedT??HAND_EVERY)+dt;
+          while(c.feedT>=HAND_EVERY && c.got<c.order && loaves.length){ c.feedT-=HAND_EVERY;
+            const m=loaves.shift(); const wp=new THREE.Vector3(); m.getWorldPosition(wp); tray.remove(m); scene.add(m); m.position.copy(wp);
+            handoffs.push({m,from:wp.clone(),to:(c.drop||c.basket)?(c.drop||c.basket).getWorldPosition(new THREE.Vector3()):new THREE.Vector3(p.x,1.3,p.z),t:0});
+            deliverSound(1,c.got); c.got++; }
+          if(c.got>=c.order || !loaves.length) finishDelivery(c);
+        } else if(!c.got && !c.told){ c.told=true; toast('العيش اللي معاك مش مكفّي الزبون ده 😕'); }
+      } else if(c.got) finishDelivery(c);   // rode off early: they keep what they got, at half price
       if(state==='play' && ahead<-4){ c.state='missed'; if(c.sign){ const b=bubbles.find(b=>b.sp===c.sign); if(b) b.life=0; c.sign=null; } bubble('😞',...sayAt(c),1.5); }
     } else if(c.state==='thanks'){
       if(c.payT>0){ c.payT-=dt; if(c.payT<=0) payRider(c); }   // hands over the money once the bread is in their hands
@@ -4715,10 +4750,10 @@ if(!window.__SIM) import('./ui/kit.js').then(({counter})=>{
   document.body.appendChild(box); document.getElementById('hud').style.display='none';
   let last='';
   setInterval(()=>{
-    const gs=Math.ceil(Math.max(0,ui.msg.classList.contains('start')?TIME_LIMIT:timeLeft)*TIME_SCALE), tt=`${Math.floor(gs/60)}:${String(gs%60).padStart(2,'0')}`;
+    const gs=Math.ceil(Math.max(0,ui.msg.classList.contains('start')?LV().time:timeLeft)*TIME_SCALE), tt=`${Math.floor(gs/60)}:${String(gs%60).padStart(2,'0')}`;
     if(state==='play') checkAchv();
     const key=`${servedLoaves}|${loaves.length}|${tt}|${Math.round(earned)}|${state}|${combo}|${paused}|${ui.msg.className}`; if(key===last) return; last=key;
-    b.setText(String(servedLoaves));   // delivered / still deliverable (dropped loaves come off the total) t.setText(tt); c.setText(String(Math.round(earned)));
+    b.setText(String(servedLoaves)); t.setText(tt); c.setText(String(Math.round(earned)));
     if(k.dataset.v!==String(combo)){ const up=combo>(+k.dataset.v||0); k.dataset.v=combo; k.setText('×'+combo); k.style.filter=combo?'':'grayscale(.7) opacity(.75)';
       if(up){ k.style.transform='scale(1.25)'; setTimeout(()=>k.style.transform='',160); } }
     t.classList.toggle('low', gs<=10 && state==='play');
