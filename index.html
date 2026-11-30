@@ -101,7 +101,10 @@
   #msg .setcard .sclose{font-size:24px;padding:10px 54px 12px;-webkit-text-stroke:4px #3b2414}
   #msg .shelp{font:600 14px/1.6 'Baloo Bhaijaan 2','Geeza Pro',system-ui,sans-serif;color:#3b2414;text-align:right;direction:rtl;max-height:28vh;overflow:auto;background:#fff3dc;border-radius:12px;padding:8px 12px}
   #msg .shelp p{margin:0 0 6px}
-  body.ctl-left #stick{right:auto;left:22px}
+  body.ctl-left #stick{right:0;left:0}
+  #stick{left:0!important;right:0!important;bottom:0!important;width:auto!important;height:42vh!important;border:0!important;border-radius:0!important;background:none!important;box-shadow:none!important}
+  #stick::before,#stick::after,#knob{display:none!important}
+  #honk.phone{display:none!important}
   body.ctl-left #honk.phone{left:auto;right:22px}
   #combo{position:fixed;left:50%;top:22%;transform:translate(-50%,0) scale(0);z-index:7;pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:2px;
     font-family:'Baloo Bhaijaan 2','Geeza Pro',system-ui,sans-serif;direction:rtl;opacity:0}
@@ -2559,12 +2562,14 @@ const PHONE = matchMedia('(pointer:coarse)').matches;
 {
   const st=document.getElementById('stick'), kn=document.getElementById('knob');
   let id=null;
-  const move=e=>{ const r=st.getBoundingClientRect(), R=r.width/2, dx=e.clientX-(r.left+R), dy=e.clientY-(r.top+R), d=Math.min(1,Math.hypot(dx,dy)/R)||0, a=Math.atan2(dy,dx);
-    const kx=Math.cos(a)*d*R*0.62, ky=Math.sin(a)*d*R*0.62; kn.style.transform=`translate(${kx}px,${ky}px)`;
-    stickX = Math.abs(dx/R)<0.12 ? 0 : Math.max(-1,Math.min(1,dx/R)); touchUp = dy/R < -0.35; touchDown = dy/R > 0.35; };
-  st.addEventListener('pointerdown',e=>{ e.stopPropagation(); e.preventDefault(); id=e.pointerId; st.setPointerCapture(id); stickOn=true; move(e); });
+  // the whole bottom of the screen is the control pad: slide left/right to steer, swipe down to brake, up to pedal, tap to ring the bell
+  let sx=0, sy=0, st0=0, moved=0; const RX=70, RY=45;
+  const move=e=>{ const dx=e.clientX-sx, dy=e.clientY-sy; moved=Math.max(moved,Math.hypot(dx,dy));
+    stickX = Math.abs(dx)<8 ? 0 : Math.max(-1,Math.min(1,dx/RX)); touchUp = dy < -RY; touchDown = dy > RY; };
+  st.addEventListener('pointerdown',e=>{ e.stopPropagation(); e.preventDefault(); if(id!==null) return; id=e.pointerId; st.setPointerCapture(id); stickOn=true; sx=e.clientX; sy=e.clientY; st0=performance.now(); moved=0; stickX=0; });
   st.addEventListener('pointermove',e=>{ if(e.pointerId===id){ e.stopPropagation(); move(e); } });
-  const up=e=>{ if(e.pointerId!==id) return; e.stopPropagation(); id=null; stickOn=false; stickX=0; touchUp=touchDown=false; kn.style.transform=''; };
+  const up=e=>{ if(e.pointerId!==id) return; e.stopPropagation(); id=null; stickOn=false; stickX=0; touchUp=touchDown=false;
+    if(moved<14 && performance.now()-st0<300) honk(); };
   st.addEventListener('pointerup',up); st.addEventListener('pointercancel',up);
   if(PHONE) document.getElementById('honk').classList.add('phone');
 }
