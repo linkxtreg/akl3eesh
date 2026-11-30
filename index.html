@@ -1359,7 +1359,7 @@ const OBS = {
 };
 // ---------- levels: each one adds a new kind of street trouble ----------
 const LEVELS=[
-  {n:1, time:85, bread:50, goal:50,  people:1, cats:1},
+  {n:1, time:85, bread:50, single:1, goal:50,  people:1, cats:1},
   {n:2, time:100, bread:60, goal:60,  people:1, cats:1, carts:1, balcony:1},
   {n:3, time:115, bread:70, goal:70,  people:1, cats:1, carts:1, balcony:1, dogs:1},
   {n:4, time:130, bread:80, goal:80,  people:1, cats:1, carts:1, balcony:1, dogs:1, tuktuk:1},
@@ -3386,7 +3386,7 @@ function step(dt){
   // wider view on portrait phones: pull the camera in so the rider keeps his size
   const ck = Math.tan(Math.PI/6)/Math.tan(camera.fov*Math.PI/360);
   const camZ = player.position.z - 6*ck, camX = player.position.x*0.6;
-  camera.position.lerp(camTarget.set(camX,1.4+2.8*ck,camZ), Math.min(1,dt*5));
+  camera.position.lerp(camTarget.set(camX,1.4+2.8*ck+(1-ck)*1.2,camZ), Math.min(1,dt*5));
   camera.lookAt(player.position.x*0.8, 1.4, player.position.z+6);
   minaret.position.z = camera.position.z + 84;
   hazeWall.position.set(camera.position.x, -1, camera.position.z + 86);
@@ -4488,7 +4488,8 @@ function bayIsClear(cz, side, type){
 let customers=[];
 // every ride has a fixed list of orders that adds up to exactly the bread on the tray; a missed bay is gone for good
 let orderQ=[], doneT=0;
-function makeOrders(){ const N=Math.max(1,Math.round(START_LOAVES/3)); orderQ=Array(N).fill(1); doneT=0;
+function makeOrders(){ if(LV().single){ orderQ=[START_LOAVES]; doneT=0; return; }   // level 1: one big order
+  const N=Math.max(1,Math.round(START_LOAVES/3)); orderQ=Array(N).fill(1); doneT=0;
   for(let left=START_LOAVES-N; left>0; left--){ const i=Math.floor(Math.random()*N); if(orderQ[i]<8) orderQ[i]++; else left++; } }
 function checkOrdersDone(dt){   // nothing left to deliver to: the ride is over
   if(state!=='play' || orderQ.length || customers.some(c=>c.state==='wait' || (c.state==='thanks' && c.payT>0))) { doneT=0; return; }
@@ -4502,7 +4503,7 @@ function spawnCustomers(){
   for(const d of IDLERS) d.hidden=false;
   const route=Object.keys(DROPS).filter(k=>LV().balcony || k!=='home');   // level 1: shops only                        // all four every ride, in a different order
   for(let i=route.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [route[i],route[j]]=[route[j],route[i]]; }
-  for(let next=75+Math.random()*15; next<SHOP_Z-30 && customers.length<orderQ.length; next+=tr(TUNE.customerEvery)){
+  for(let next=LV().single?100:75+Math.random()*15; next<SHOP_Z-30 && customers.length<orderQ.length; next+=tr(TUNE.customerEvery)){
     const kind=route[customers.length%route.length], type=DROPS[kind], first=Math.random()<.5?-1:1;
     let side=0, cz=next;
     for(let d=0; d<=32 && !side; d+=2) for(const [dz,sd] of [[d,first],[d,-first],[-d,first],[-d,-first]]){
@@ -4533,8 +4534,9 @@ function updateCustomers(dt){
       // hand loaves over one by one while you roll slowly through the bay (no need to stop)
       if(state==='play' && Math.abs(speed)<HAND_SPEED && inBay(c)){
         if(loaves.length>=1){
-          c.got=c.got||0; c.feedT=(c.feedT??HAND_EVERY)+dt;
-          while(c.feedT>=HAND_EVERY && c.got<c.order && loaves.length){ c.feedT-=HAND_EVERY;
+          c.got=c.got||0; c.feedT=(c.feedT??1)+dt;
+          const every=Math.min(HAND_EVERY,2.5/c.order);   // a big order still takes ~2.5 s at most
+          while(c.feedT>=every && c.got<c.order && loaves.length){ c.feedT-=every;
             const m=loaves.shift(); const wp=new THREE.Vector3(); m.getWorldPosition(wp); tray.remove(m); scene.add(m); m.position.copy(wp);
             handoffs.push({m,from:wp.clone(),to:(c.drop||c.basket)?(c.drop||c.basket).getWorldPosition(new THREE.Vector3()):new THREE.Vector3(p.x,1.3,p.z),t:0});
             deliverSound(1,c.got); c.got++; }
