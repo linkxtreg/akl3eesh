@@ -3386,7 +3386,7 @@ function step(dt){
   // wider view on portrait phones: pull the camera in so the rider keeps his size
   const ck = Math.tan(Math.PI/6)/Math.tan(camera.fov*Math.PI/360);
   const camZ = player.position.z - 6*ck, camX = player.position.x*0.6;
-  camera.position.lerp(camTarget.set(camX,1.4+2.8*ck+(1-ck)*1.2,camZ), Math.min(1,dt*5));
+  camera.position.lerp(camTarget.set(camX,1.4+2.8*ck+(1-ck)*2.2,camZ), Math.min(1,dt*5));
   camera.lookAt(player.position.x*0.8, 1.4, player.position.z+6);
   minaret.position.z = camera.position.z + 84;
   hazeWall.position.set(camera.position.x, -1, camera.position.z + 86);
@@ -4503,7 +4503,7 @@ function spawnCustomers(){
   for(const d of IDLERS) d.hidden=false;
   const route=Object.keys(DROPS).filter(k=>LV().balcony || k!=='home');   // level 1: shops only                        // all four every ride, in a different order
   for(let i=route.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [route[i],route[j]]=[route[j],route[i]]; }
-  for(let next=LV().single?100:75+Math.random()*15; next<SHOP_Z-30 && customers.length<orderQ.length; next+=tr(TUNE.customerEvery)){
+  for(let next=LV().single?500:75+Math.random()*15; next<SHOP_Z-30 && customers.length<orderQ.length; next+=tr(TUNE.customerEvery)){
     const kind=route[customers.length%route.length], type=DROPS[kind], first=Math.random()<.5?-1:1;
     let side=0, cz=next;
     for(let d=0; d<=32 && !side; d+=2) for(const [dz,sd] of [[d,first],[d,-first],[-d,first],[-d,-first]]){
@@ -4521,7 +4521,7 @@ function spawnCustomers(){
   for(const c of customers) c.order=orderQ.shift();
   for(const c of customers) addRequestMarker(c);
 }
-const HAND_SPEED=4, HAND_EVERY=0.2;   // under ~14 km/h in the bay; one loaf every 0.2 s (5 loaves ≈ 1 s)
+const HAND_SPEED=4, HAND_EVERY=0.1;   // under ~14 km/h in the bay; one loaf every 0.2 s (5 loaves ≈ 1 s)
 function finishDelivery(c){ const p=c.rg.g.position, got=c.got; c.short=got<c.order;
   combo=Math.min(COMBO_MAX,combo+1); maxCombo=Math.max(maxCombo,combo); c.mult=combo; customersServed++; servedLoaves+=got; c.state='thanks'; c.payT=0.8; c.t=0; if(c.sign){ const b=bubbles.find(b=>b.sp===c.sign); if(b) b.life=0; c.sign=null; }
   bubble(pick(SAY[c.home?'woman':'man'][c.short?'part':'full']),...sayAt(c),1.8); if(c.mult<2) toast(c.short?`${got} بس من ${c.order} رغيف: بنص التمن 💵`:`سلّمت ${got} رغيف! 💵 +${got*LOAF_PRICE}`); else showCombo(c.mult);
@@ -4535,7 +4535,7 @@ function updateCustomers(dt){
       if(state==='play' && Math.abs(speed)<HAND_SPEED && inBay(c)){
         if(loaves.length>=1){
           c.got=c.got||0; c.feedT=(c.feedT??1)+dt;
-          const every=Math.min(HAND_EVERY,2.5/c.order);   // a big order still takes ~2.5 s at most
+          const every=Math.min(HAND_EVERY,1.25/c.order);   // a big order still takes ~1.25 s at most
           while(c.feedT>=every && c.got<c.order && loaves.length){ c.feedT-=every;
             const m=loaves.shift(); const wp=new THREE.Vector3(); m.getWorldPosition(wp); tray.remove(m); scene.add(m); m.position.copy(wp);
             handoffs.push({m,from:wp.clone(),to:(c.drop||c.basket)?(c.drop||c.basket).getWorldPosition(new THREE.Vector3()):new THREE.Vector3(p.x,1.3,p.z),t:0});
